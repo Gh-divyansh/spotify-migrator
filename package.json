@@ -1,0 +1,55 @@
+{
+  "name": "spotify-migrator",
+  "version": "1.0.0",
+  "description": "Local-first Spotify account migration tool with dual-account PKCE OAuth, AES-256-GCM token encryption, SQLite crash-recoverable worker, and verified CSV/JSON reports.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gh-divyansh/spotify-migrator.git"
+  },
+  "keywords": [
+    "spotify",
+    "migration",
+    "oauth2",
+    "pkce",
+    "nextjs",
+    "fastify",
+    "prisma",
+    "sqlite",
+    "typescript",
+    "local-first"
+  ],
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n web,api,worker -c green,blue,magenta \"npm run dev:web\" \"npm run dev:api\" \"npm run dev:worker\"",
+    "dev:web": "npm run dev --workspace=@spotify-migrator/web",
+    "dev:api": "npm run dev --workspace=@spotify-migrator/api",
+    "dev:worker": "npm run dev --workspace=@spotify-migrator/worker",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate --workspace=@spotify-migrator/database",
+    "db:migrate": "npm run db:migrate --workspace=@spotify-migrator/database",
+    "db:studio": "npm run db:studio --workspace=@spotify-migrator/database"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.0",
+    "globals": "^16.5.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^4.0.15"
+  }
+}

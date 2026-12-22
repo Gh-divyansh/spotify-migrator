@@ -1,0 +1,533 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountRole {
+  SOURCE
+  DESTINATION
+}
+
+enum MigrationJobStatus {
+  PENDING
+  RUNNING
+  PAUSED
+  COMPLETED
+  PARTIALLY_COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum MigrationTaskType {
+  SCAN_LIBRARY
+  MATCH_TRACKS
+  MATCH_ALBUMS
+  MATCH_ARTISTS
+  MIGRATE_PLAYLIST
+  MIGRATE_LIKED_TRACKS
+  MIGRATE_SAVED_ALBUMS
+  MIGRATE_FOLLOWED_ARTISTS
+  VERIFY_MIGRATION
+}
+
+enum MigrationTaskStatus {
+  PENDING
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum SnapshotStatus {
+  SCANNING
+  COMPLETED
+  FAILED
+}
+
+enum MatchMethod {
+  EXACT_ID
+  EXACT_ISRC
+  EXACT_TITLE_ARTIST
+  NORMALIZED_TITLE_ARTIST
+  TITLE_ARTIST_DURATION
+  ALBUM_ASSISTED
+  MANUAL
+  NONE
+}
+
+enum MatchStatus {
+  MATCHED
+  AMBIGUOUS
+  UNMATCHED
+  UNAVAILABLE
+  APPROVED
+  REJECTED
+  ALREADY_EXISTS
+}
+
+enum OperationType {
+  CREATE_PLAYLIST
+  UPDATE_PLAYLIST_DETAILS
+  ADD_PLAYLIST_ITEMS
+  SAVE_TRACK
+  SAVE_ALBUM
+  FOLLOW_ARTIST
+  VERIFY_ITEM
+}
+
+enum EntityType {
+  PLAYLIST
+  TRACK
+  ALBUM
+  ARTIST
+}
+
+enum OperationStatus {
+  PENDING
+  IN_PROGRESS
+  SUCCEEDED
+  SKIPPED
+  FAILED
+  CANCELLED
+}
+
+enum ErrorCategory {
+  RATE_LIMIT
+  AUTH
+  PERMISSION
+  VALIDATION
+  NOT_FOUND
+  NETWORK
+  TIER_RESTRICTED
+  INTERNAL
+  UNKNOWN
+}
+
+enum VerificationStatus {
+  NOT_VERIFIED
+  VERIFIED
+  VERIFIED_WITH_WARNINGS
+  FAILED
+}
+
+enum CapabilityStatus {
+  SUPPORTED
+  UNSUPPORTED
+  PERMISSION_DENIED
+  RESTRICTED_BY_TIER
+  NOT_YET_TESTED
+  TEMPORARILY_UNAVAILABLE
+}
+
+model SpotifyAccount {
+  id              String      @id @default(cuid())
+  role            AccountRole @unique
+  spotifyUserId   String      @unique
+  displayName     String?
+  country         String?
+  product         String?
+  profileImageUrl String?
+  externalUrl     String?
+  isConnected     Boolean     @default(true)
+  lastVerifiedAt  DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  credential      OAuthCredential?
+  snapshots       LibrarySnapshot[]
+  sourceJobs      MigrationJob[]    @relation("SourceAccountJobs")
+  destinationJobs MigrationJob[]    @relation("DestinationAccountJobs")
+  capabilities    ApiCapability[]
+
+  @@index([isConnected])
+}
+
+/// Encrypted OAuth tokens are stored separately from account profile and snapshot data.
+/// Never store plaintext tokens or encryption keys in this table.
+model OAuthCredential {
+  id                    String    @id @default(cuid())
+  accountId             String    @unique
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  tokenType             String    @default("Bearer")
+  scope                 String
+  expiresAt             DateTime
+  encryptionAlgorithm   String    @default("aes-256-gcm")
+  keyVersion            Int       @default(1)
+  lastRefreshedAt       DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  account SpotifyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model LibrarySnapshot {
+  id                  String         @id @default(cuid())
+  accountId           String
+  roleSnapshot        AccountRole
+  status              SnapshotStatus @default(SCANNING)
+  playlistCount       Int            @default(0)
+  likedTrackCount     Int            @default(0)
+  savedAlbumCount     Int            @default(0)
+  followedArtistCount Int            @default(0)
+  exportPath          String?
+  errorMessage        String?
+  startedAt           DateTime       @default(now())
+  completedAt         DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  account        SpotifyAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  playlists      PlaylistSnapshot[]
+  tracks         TrackSnapshot[]
+  savedTracks    SavedTrackItem[]
+  albums         AlbumSnapshot[]
+  artists        ArtistSnapshot[]
+  trackMatches   TrackMatch[]
+  migrationJobs  MigrationJob[]
+
+  @@index([accountId, createdAt])
+  @@index([status])
+}
+
+model PlaylistSnapshot {
+  id                    String   @id @default(cuid())
+  snapshotId            String
+  spotifyPlaylistId     String
+  name                  String
+  description           String?
+  isPublic              Boolean?
+  isCollaborative       Boolean  @default(false)
+  ownerSpotifyId        String?
+  ownerDisplayName      String?
+  isOwnedByAccount      Boolean  @default(true)
+  totalItems            Int      @default(0)
+  spotifySnapshotId     String?
+  destinationPlaylistId String?
+  destinationUri        String?
+  rawMetadataJson       String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  snapshot LibrarySnapshot    @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  items    PlaylistTrackItem[]
+
+  @@unique([snapshotId, spotifyPlaylistId])
+  @@index([snapshotId])
+  @@index([destinationPlaylistId])
+}
+
+/// Canonical track metadata scoped to a snapshot to avoid duplication across playlists and Liked Songs.
+model TrackSnapshot {
+  id             String   @id @default(cuid())
+  snapshotId     String
+  trackKey       String
+  spotifyTrackId String?
+  spotifyUri     String?
+  isrc           String?
+  title          String
+  artistNamesJson String
+  primaryArtist  String?
+  albumName      String?
+  albumSpotifyId String?
+  durationMs     Int?
+  explicit       Boolean?
+  isLocal        Boolean  @default(false)
+  isUnavailable  Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  snapshot      LibrarySnapshot     @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  playlistItems PlaylistTrackItem[]
+  savedItems    SavedTrackItem[]
+  trackMatches  TrackMatch[]
+
+  @@unique([snapshotId, trackKey])
+  @@index([snapshotId, spotifyTrackId])
+  @@index([snapshotId, isrc])
+}
+
+model PlaylistTrackItem {
+  id                 String    @id @default(cuid())
+  playlistSnapshotId String
+  trackSnapshotId    String
+  position           Int
+  addedAt            DateTime?
+  addedBySpotifyId   String?
+  isLocal            Boolean   @default(false)
+  isUnavailable      Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+
+  playlistSnapshot PlaylistSnapshot @relation(fields: [playlistSnapshotId], references: [id], onDelete: Cascade)
+  trackSnapshot    TrackSnapshot    @relation(fields: [trackSnapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistSnapshotId, position])
+  @@index([trackSnapshotId])
+}
+
+model SavedTrackItem {
+  id              String    @id @default(cuid())
+  snapshotId      String
+  trackSnapshotId String
+  addedAt         DateTime?
+  position        Int
+  createdAt       DateTime  @default(now())
+
+  snapshot      LibrarySnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  trackSnapshot TrackSnapshot   @relation(fields: [trackSnapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, trackSnapshotId])
+  @@index([snapshotId, position])
+}
+
+model AlbumSnapshot {
+  id                 String    @id @default(cuid())
+  snapshotId         String
+  spotifyAlbumId     String
+  spotifyUri         String?
+  name               String
+  artistNamesJson    String
+  upc                String?
+  releaseDate        String?
+  totalTracks        Int?
+  albumType          String?
+  addedAt            DateTime?
+  destinationAlbumId String?
+  matchStatus        MatchStatus @default(UNMATCHED)
+  matchConfidence    Float?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  snapshot LibrarySnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, spotifyAlbumId])
+  @@index([snapshotId, matchStatus])
+  @@index([upc])
+}
+
+model ArtistSnapshot {
+  id                  String      @id @default(cuid())
+  snapshotId          String
+  spotifyArtistId     String
+  spotifyUri          String?
+  name                String
+  genresJson          String?
+  imageUrl            String?
+  destinationArtistId String?
+  matchStatus         MatchStatus @default(UNMATCHED)
+  matchConfidence     Float?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  snapshot LibrarySnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, spotifyArtistId])
+  @@index([snapshotId, matchStatus])
+  @@index([name])
+}
+
+model TrackMatch {
+  id                        String      @id @default(cuid())
+  snapshotId                String
+  sourceTrackSnapshotId     String
+  sourceSpotifyTrackId      String?
+  destinationSpotifyTrackId String?
+  destinationTrackUri       String?
+  destinationTitle          String?
+  destinationArtists        String?
+  matchMethod               MatchMethod @default(NONE)
+  confidenceScore           Float       @default(0)
+  status                    MatchStatus @default(UNMATCHED)
+  failureReason             String?
+  candidatesJson            String?
+  reviewedAt                DateTime?
+  createdAt                 DateTime    @default(now())
+  updatedAt                 DateTime    @updatedAt
+
+  snapshot            LibrarySnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  sourceTrackSnapshot TrackSnapshot   @relation(fields: [sourceTrackSnapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, sourceTrackSnapshotId])
+  @@index([snapshotId, status])
+  @@index([destinationSpotifyTrackId])
+}
+
+model MigrationJob {
+  id                   String             @id @default(cuid())
+  sourceAccountId      String
+  destinationAccountId String
+  sourceSnapshotId     String?
+  status               MigrationJobStatus @default(PENDING)
+  currentStage         String?
+  totalTasks           Int                @default(0)
+  completedTasks       Int                @default(0)
+  failedTasks          Int                @default(0)
+  skippedTasks         Int                @default(0)
+  workerId             String?
+  heartbeatAt          DateTime?
+  checkpointJson       String?
+  startedAt            DateTime?
+  pausedAt             DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  sourceAccount      SpotifyAccount       @relation("SourceAccountJobs", fields: [sourceAccountId], references: [id], onDelete: Restrict)
+  destinationAccount SpotifyAccount       @relation("DestinationAccountJobs", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+  sourceSnapshot     LibrarySnapshot?     @relation(fields: [sourceSnapshotId], references: [id], onDelete: SetNull)
+  tasks              MigrationTask[]
+  operations         MigrationOperation[]
+  errors             MigrationError[]
+  report             MigrationReport?
+
+  @@index([status])
+  @@index([destinationAccountId, status])
+  @@index([sourceAccountId, createdAt])
+  @@index([createdAt])
+}
+
+model MigrationTask {
+  id             String              @id @default(cuid())
+  jobId          String
+  type           MigrationTaskType
+  referenceKey   String              @default("")
+  referenceId    String?
+  status         MigrationTaskStatus @default(PENDING)
+  sortOrder      Int                 @default(0)
+  batchCursor    String?
+  batchSize      Int                 @default(40)
+  totalItems     Int                 @default(0)
+  processedItems Int                 @default(0)
+  succeededItems Int                 @default(0)
+  failedItems    Int                 @default(0)
+  skippedItems   Int                 @default(0)
+  attempts       Int                 @default(0)
+  maxAttempts    Int                 @default(5)
+  nextRetryAt    DateTime?
+  lastError      String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  job        MigrationJob         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  operations MigrationOperation[]
+  errors     MigrationError[]
+
+  @@unique([jobId, type, referenceKey])
+  @@index([jobId, status, sortOrder])
+  @@index([status, nextRetryAt])
+}
+
+model MigrationOperation {
+  id                  String          @id @default(cuid())
+  jobId               String
+  taskId              String?
+  idempotencyKey      String          @unique
+  operationType       OperationType
+  entityType          EntityType
+  sourceEntityId      String
+  destinationEntityId String?
+  destinationUri      String?
+  batchIndex          Int?
+  itemPosition        Int?
+  status              OperationStatus @default(PENDING)
+  attemptCount        Int             @default(0)
+  lastAttemptAt       DateTime?
+  nextRetryAt         DateTime?
+  httpStatus          Int?
+  payloadJson         String?
+  resultJson          String?
+  executedAt          DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  job    MigrationJob     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  task   MigrationTask?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  errors MigrationError[]
+
+  @@index([jobId, status])
+  @@index([taskId, status])
+  @@index([entityType, sourceEntityId])
+  @@index([status, nextRetryAt])
+}
+
+model MigrationError {
+  id          String        @id @default(cuid())
+  jobId       String
+  taskId      String?
+  operationId String?
+  category    ErrorCategory @default(UNKNOWN)
+  httpStatus  Int?
+  errorCode   String?
+  endpoint    String?
+  message     String
+  detailsJson String?
+  retryable   Boolean       @default(false)
+  resolved    Boolean       @default(false)
+  resolvedAt  DateTime?
+  occurredAt  DateTime      @default(now())
+
+  job       MigrationJob        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  task      MigrationTask?      @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  operation MigrationOperation? @relation(fields: [operationId], references: [id], onDelete: SetNull)
+
+  @@index([jobId, category])
+  @@index([operationId])
+  @@index([taskId])
+  @@index([resolved, occurredAt])
+}
+
+model MigrationReport {
+  id                      String             @id @default(cuid())
+  jobId                   String             @unique
+  summaryJson             String
+  totalOperations         Int                @default(0)
+  succeededCount          Int                @default(0)
+  failedCount             Int                @default(0)
+  skippedCount            Int                @default(0)
+  missingTracksCount      Int                @default(0)
+  ambiguousMatchesCount   Int                @default(0)
+  unmatchedAlbumsCount    Int                @default(0)
+  unmatchedArtistsCount   Int                @default(0)
+  duplicatesDetectedCount Int                @default(0)
+  verificationStatus      VerificationStatus @default(NOT_VERIFIED)
+  jsonExportPath          String?
+  csvExportPath           String?
+  generatedAt             DateTime           @default(now())
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  job MigrationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model ApiCapability {
+  id            String           @id @default(cuid())
+  accountId     String?
+  accountRole   AccountRole
+  capabilityKey String
+  endpoint      String
+  httpMethod    String
+  requiredScope String?
+  status        CapabilityStatus @default(NOT_YET_TESTED)
+  httpStatus    Int?
+  details       String?
+  testedAt      DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  account SpotifyAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountRole, capabilityKey])
+  @@index([accountId])
+  @@index([status])
+}
