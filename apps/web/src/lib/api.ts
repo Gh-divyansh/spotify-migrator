@@ -1,6 +1,27 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000';
 
+const responseCache = new Map<string, unknown>();
+
+export function getCached<T>(key: string): T | undefined {
+  return responseCache.get(key) as T | undefined;
+}
+
+export function setCached<T>(key: string, value: T): T {
+  responseCache.set(key, value);
+  return value;
+}
+
+export function invalidateCache(...keys: string[]): void {
+  if (keys.length === 0) {
+    responseCache.clear();
+    return;
+  }
+  for (const key of keys) {
+    responseCache.delete(key);
+  }
+}
+
 export class ApiRequestError extends Error {
   readonly status: number;
 

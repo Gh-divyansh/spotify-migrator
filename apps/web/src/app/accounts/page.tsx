@@ -7,27 +7,36 @@ import { ConfirmModal } from '@/components/ConfirmModal';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StepGuideStrip } from '@/components/StepGuideStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { apiFetch, getConnectUrl } from '@/lib/api';
+import { apiFetch, getCached, getConnectUrl, invalidateCache, setCached } from '@/lib/api';
 import type { ApiCapabilityRow, CapabilitiesResponse, PublicAccount } from '@/types/api';
 
 type CapFilter = 'ALL' | 'SUPPORTED' | 'ATTENTION' | 'UNSUPPORTED';
 
 function AccountsContent() {
   const searchParams = useSearchParams();
-  const [accounts, setAccounts] = useState<PublicAccount[]>([]);
-  const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
+  const [accounts, setAccounts] = useState<PublicAccount[]>(
+    () => getCached<{ accounts: PublicAccount[] }>('accounts')?.accounts ?? [],
+  );
+  const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(
+    () => getCached<CapabilitiesResponse>('capabilities') ?? null,
+  );
   const [capFilter, setCapFilter] = useState<CapFilter>('ALL');
   const [confirmDisconnect, setConfirmDisconnect] = useState<'source' | 'destination' | null>(null);
   const [busyRole, setBusyRole] = useState<string | null>(null);
   const [checkingCaps, setCheckingCaps] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const load = async () => {
+  const load = async (force = false) => {
+    if (!force && getCached('accounts') && getCached('capabilities')) {
+      return;
+    }
     try {
       const [accRes, capRes] = await Promise.all([
         apiFetch<{ accounts: PublicAccount[] }>('/accounts'),
         apiFetch<CapabilitiesResponse>('/capabilities'),
       ]);
+      setCached('accounts', accRes);
+      setCached('capabilities', capRes);
       setAccounts(accRes.accounts);
       setCapabilities(capRes);
     } catch (err) {
@@ -47,24 +56,28 @@ function AccountsContent() {
         kind: 'success',
         text: `Connected ${roleParam.toUpperCase()} Spotify account.`,
       });
-    } else if (statusParam === 'error') {
+      void load(true);
+      return;
+    }
+    if (statusParam === 'error') {
       setToast({
         kind: 'error',
         text: `Spotify authorization failed (${codeParam ?? 'unknown_error'}).`,
       });
     }
-    void load();
+    void load(false);
   }, [searchParams]);
 
   const performDisconnect = async (role: 'source' | 'destination') => {
     setBusyRole(role);
     try {
       await apiFetch(`/accounts/${role}`, { method: 'DELETE' });
+      invalidateCache('accounts', 'capabilities', 'preview');
       setToast({
         kind: 'success',
         text: `Disconnected ${role.toUpperCase()} account and wiped stored OAuth credentials.`,
       });
-      await load();
+      await load(true);
     } catch (err) {
       setToast({
         kind: 'error',
@@ -82,6 +95,7 @@ function AccountsContent() {
       const res = await apiFetch<CapabilitiesResponse>('/capabilities/check', {
         method: 'POST',
       });
+      setCached('capabilities', res);
       setCapabilities(res);
       setToast({
         kind: 'success',

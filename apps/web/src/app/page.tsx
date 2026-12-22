@@ -16,7 +16,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/StatusBadge';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getCached, setCached } from '@/lib/api';
 import type {
   CapabilitiesResponse,
   MigrationPreview,
@@ -34,15 +34,29 @@ interface WorkflowStep {
 }
 
 export default function DashboardPage() {
-  const [accounts, setAccounts] = useState<PublicAccount[]>([]);
-  const [caps, setCaps] = useState<CapabilitiesResponse | null>(null);
-  const [inventory, setInventory] = useState<SnapshotInventory | null>(null);
-  const [preview, setPreview] = useState<MigrationPreview | null>(null);
-  const [status, setStatus] = useState<MigrationStatusResponse | null>(null);
+  const [accounts, setAccounts] = useState<PublicAccount[]>(
+    () => getCached<{ accounts: PublicAccount[] }>('accounts')?.accounts ?? [],
+  );
+  const [caps, setCaps] = useState<CapabilitiesResponse | null>(
+    () => getCached<CapabilitiesResponse>('capabilities') ?? null,
+  );
+  const [inventory, setInventory] = useState<SnapshotInventory | null>(
+    () => getCached<SnapshotInventory>('inventory') ?? null,
+  );
+  const [preview, setPreview] = useState<MigrationPreview | null>(
+    () => getCached<MigrationPreview>('preview') ?? null,
+  );
+  const [status, setStatus] = useState<MigrationStatusResponse | null>(
+    () => getCached<MigrationStatusResponse>('status') ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached('accounts'));
 
-  const load = async () => {
+  const load = async (force = false) => {
+    if (!force && getCached('accounts') && getCached('status') && getCached('capabilities')) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -51,15 +65,20 @@ export default function DashboardPage() {
         apiFetch<CapabilitiesResponse>('/capabilities'),
         apiFetch<MigrationStatusResponse>('/migration/status'),
       ]);
+      setCached('accounts', accRes);
+      setCached('capabilities', capRes);
+      setCached('status', statusRes);
       setAccounts(accRes.accounts);
       setCaps(capRes);
       setStatus(statusRes);
 
       try {
         const inv = await apiFetch<SnapshotInventory>('/migration/snapshots/latest');
+        setCached('inventory', inv);
         setInventory(inv);
         try {
           const prev = await apiFetch<MigrationPreview>('/migration/preview');
+          setCached('preview', prev);
           setPreview(prev);
         } catch {
           setPreview(null);
@@ -80,7 +99,7 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, []);
 
   const source = accounts.find((a) => a.role === 'SOURCE');
@@ -135,7 +154,7 @@ export default function DashboardPage() {
           </Link>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load(true)}
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
           >

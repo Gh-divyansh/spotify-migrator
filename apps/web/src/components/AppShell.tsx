@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getCached, setCached } from '@/lib/api';
 import type { PublicAccount } from '@/types/api';
 
 const navItems = [
@@ -35,9 +35,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const probe = async () => {
+      if (document.hidden) return;
       try {
         await apiFetch<{ status: string }>('/health');
-        const acc = await apiFetch<{ accounts: PublicAccount[] }>('/accounts');
+        const acc =
+          getCached<{ accounts: PublicAccount[] }>('accounts') ??
+          setCached('accounts', await apiFetch<{ accounts: PublicAccount[] }>('/accounts'));
         if (cancelled) return;
         setApiOnline(true);
         setSourceOk(acc.accounts.some((a) => a.role === 'SOURCE' && a.isConnected));
@@ -51,12 +54,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     };
     void probe();
-    const timer = setInterval(() => void probe(), 15_000);
+    const timer = setInterval(() => void probe(), 30_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [pathname]);
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 md:flex">

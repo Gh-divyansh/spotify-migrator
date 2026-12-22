@@ -15,13 +15,15 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StepGuideStrip } from '@/components/StepGuideStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getCached, invalidateCache, setCached } from '@/lib/api';
 import type { MigrationStatusResponse } from '@/types/api';
 
 export default function ProgressPage() {
-  const [data, setData] = useState<MigrationStatusResponse | null>(null);
+  const [data, setData] = useState<MigrationStatusResponse | null>(
+    () => getCached<MigrationStatusResponse>('status') ?? null,
+  );
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached('status'));
   const [playlistsOpen, setPlaylistsOpen] = useState(true);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -35,6 +37,7 @@ export default function ProgressPage() {
   const load = async () => {
     try {
       const res = await apiFetch<MigrationStatusResponse>('/migration/status');
+      setCached('status', res);
       setData(res);
     } catch (err) {
       setToast({
@@ -47,10 +50,24 @@ export default function ProgressPage() {
   };
 
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 3_000);
-    return () => clearInterval(timer);
+    if (!getCached('status')) {
+      void load();
+    }
   }, []);
+
+  const activeJobStatus = data?.job?.status;
+  useEffect(() => {
+    // Only poll while a job is actively pending or running.
+    if (activeJobStatus !== 'PENDING' && activeJobStatus !== 'RUNNING') {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void load();
+      }
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, [activeJobStatus]);
 
   const act = async (
     endpoint: '/migration/start' | '/migration/pause' | '/migration/resume' | '/migration/cancel',
@@ -65,6 +82,8 @@ export default function ProgressPage() {
         method: 'POST',
         body,
       });
+      setCached('status', res);
+      invalidateCache('report', 'preview');
       setData(res);
       const messages = {
         '/migration/start': 'Migration job queued for the background worker.',

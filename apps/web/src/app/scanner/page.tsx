@@ -5,7 +5,7 @@ import { FileUp, Radar, Search } from 'lucide-react';
 import { EmptyState } from '@/components/EmptyState';
 import { StepGuideStrip } from '@/components/StepGuideStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getCached, invalidateCache, setCached } from '@/lib/api';
 import type { SnapshotInventory } from '@/types/api';
 
 interface ScanResponse {
@@ -22,19 +22,26 @@ interface ScanResponse {
 }
 
 export default function ScannerPage() {
-  const [inventory, setInventory] = useState<SnapshotInventory | null>(null);
+  const [inventory, setInventory] = useState<SnapshotInventory | null>(
+    () => getCached<SnapshotInventory>('inventory') ?? null,
+  );
   const [lastScan, setLastScan] = useState<ScanResponse | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached('inventory'));
   const [searchQuery, setSearchQuery] = useState('');
   const [dragging, setDragging] = useState(false);
   const [historyMessage, setHistoryMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const loadInventory = async () => {
+  const loadInventory = async (force = false) => {
+    if (!force && getCached('inventory')) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const inv = await apiFetch<SnapshotInventory>('/migration/snapshots/latest');
+      setCached('inventory', inv);
       setInventory(inv);
     } catch {
       setInventory(null);
@@ -44,7 +51,7 @@ export default function ScannerPage() {
   };
 
   useEffect(() => {
-    void loadInventory();
+    void loadInventory(false);
   }, []);
 
   const runScan = async () => {
@@ -54,11 +61,12 @@ export default function ScannerPage() {
         method: 'POST',
       });
       setLastScan(result);
+      invalidateCache('inventory', 'preview');
       setToast({
         kind: 'success',
         text: `Scanned ${result.counts.playlists} playlists and ${result.counts.uniqueTracks} unique tracks.`,
       });
-      await loadInventory();
+      await loadInventory(true);
     } catch (err) {
       setToast({
         kind: 'error',

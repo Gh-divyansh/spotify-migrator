@@ -6,25 +6,32 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StepGuideStrip } from '@/components/StepGuideStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { apiFetch, getExportUrl } from '@/lib/api';
+import { apiFetch, getCached, getExportUrl, setCached } from '@/lib/api';
 import type { MigrationReportResponse } from '@/types/api';
 
 type ReportTab = 'SUMMARY' | 'TRACKS' | 'ALBUMS' | 'ARTISTS' | 'MISMATCHES' | 'ERRORS';
 
 export default function ReportPage() {
-  const [report, setReport] = useState<MigrationReportResponse | null>(null);
+  const [report, setReport] = useState<MigrationReportResponse | null>(
+    () => getCached<MigrationReportResponse>('report') ?? null,
+  );
   const [tab, setTab] = useState<ReportTab>('SUMMARY');
   const [trackSearch, setTrackSearch] = useState('');
   const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(() => !getCached('report'));
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const loadReport = async (verify: boolean) => {
+  const loadReport = async (verify: boolean, force = false) => {
+    if (!verify && !force && getCached('report')) {
+      setInitialLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiFetch<MigrationReportResponse>(
         `/migration/report?verify=${verify ? 'true' : 'false'}`,
       );
+      setCached('report', res);
       setReport(res);
       if (verify) {
         setToast({
@@ -47,7 +54,7 @@ export default function ReportPage() {
   };
 
   useEffect(() => {
-    void loadReport(false);
+    void loadReport(false, false);
   }, []);
 
   const filteredTracks = (report?.missingTracks ?? []).filter((t) => {

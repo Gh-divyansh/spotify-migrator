@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StepGuideStrip } from '@/components/StepGuideStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getCached, setCached } from '@/lib/api';
 import type { MigrationPreview } from '@/types/api';
 
 function parseArtists(raw: string): string {
@@ -19,15 +19,22 @@ function parseArtists(raw: string): string {
 }
 
 export default function PreviewPage() {
-  const [preview, setPreview] = useState<MigrationPreview | null>(null);
+  const [preview, setPreview] = useState<MigrationPreview | null>(
+    () => getCached<MigrationPreview>('preview') ?? null,
+  );
   const [running, setRunning] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached('preview'));
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const loadPreview = async () => {
+  const loadPreview = async (force = false) => {
+    if (!force && getCached('preview')) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiFetch<MigrationPreview>('/migration/preview');
+      setCached('preview', data);
       setPreview(data);
     } catch {
       setPreview(null);
@@ -37,7 +44,7 @@ export default function PreviewPage() {
   };
 
   useEffect(() => {
-    void loadPreview();
+    void loadPreview(false);
   }, []);
 
   const runMatch = async () => {
@@ -47,6 +54,7 @@ export default function PreviewPage() {
         method: 'POST',
         body: JSON.stringify({}),
       });
+      setCached('preview', data);
       setPreview(data);
       setToast({
         kind: 'success',
@@ -81,7 +89,7 @@ export default function PreviewPage() {
         kind: 'success',
         text: status === 'APPROVED' ? 'Match approved.' : 'Match rejected.',
       });
-      await loadPreview();
+      await loadPreview(true);
     } catch (err) {
       setToast({
         kind: 'error',
