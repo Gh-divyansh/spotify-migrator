@@ -28,14 +28,14 @@ jobs:
           DATABASE_URL: 'file:../../../data/ci-test.db'
         run: npm run db:generate
 
+      - name: Build
+        run: npm run build
+
       - name: Typecheck
         run: npm run typecheck
 
       - name: Lint
         run: npm run lint
-
-      - name: Build
-        run: npm run build
 
       - name: Test
         run: npm run test
