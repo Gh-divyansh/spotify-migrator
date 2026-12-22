@@ -14,12 +14,21 @@ export interface DatabaseHealth {
 
 let sharedClient: PrismaClient | undefined;
 
+function withSqliteConnectionLimit(databaseUrl: string): string {
+  if (!databaseUrl.startsWith('file:') || databaseUrl.includes('connection_limit=')) {
+    return databaseUrl;
+  }
+  return databaseUrl.includes('?')
+    ? `${databaseUrl}&connection_limit=1`
+    : `${databaseUrl}?connection_limit=1`;
+}
+
 export function createPrismaClient(
   options: CreatePrismaClientOptions = {},
 ): PrismaClient {
   return new PrismaClient({
     datasources: options.databaseUrl
-      ? { db: { url: options.databaseUrl } }
+      ? { db: { url: withSqliteConnectionLimit(options.databaseUrl) } }
       : undefined,
     log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
   });

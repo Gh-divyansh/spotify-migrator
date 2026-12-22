@@ -76,6 +76,17 @@ describe('database persistence layer', () => {
     expect(health.ok).toBe(true);
     expect(health.foreignKeysEnabled).toBe(true);
     expect(health.journalMode).toBe('wal');
+
+    const indexes = await prisma.$queryRawUnsafe<
+      Array<{ name: string; unique: bigint | number }>
+    >("PRAGMA index_list('TrackMatch');");
+    expect(
+      indexes.some(
+        (idx) =>
+          idx.name === 'TrackMatch_snapshotId_sourceTrackSnapshotId_key' &&
+          Number(idx.unique) === 1,
+      ),
+    ).toBe(true);
   });
 
   it('creates and retrieves SOURCE and DESTINATION accounts without exposing tokens', async () => {

@@ -20,38 +20,43 @@ export async function upsertTrackMatch(
   db: DbClient,
   input: UpsertTrackMatchInput,
 ): Promise<TrackMatch> {
-  return db.trackMatch.upsert({
+  const data = {
+    sourceSpotifyTrackId: input.sourceSpotifyTrackId ?? null,
+    destinationSpotifyTrackId: input.destinationSpotifyTrackId ?? null,
+    destinationTrackUri: input.destinationTrackUri ?? null,
+    destinationTitle: input.destinationTitle ?? null,
+    destinationArtists: input.destinationArtists ?? null,
+    matchMethod: input.matchMethod,
+    confidenceScore: input.confidenceScore,
+    status: input.status,
+    failureReason: input.failureReason ?? null,
+    candidatesJson: input.candidatesJson ?? null,
+  };
+
+  // Explicit findUnique + update/create avoids SQLite ON CONFLICT index-matching
+  // quirks observed on Prisma 6.19.3 Linux runners.
+  const existing = await db.trackMatch.findUnique({
     where: {
       snapshotId_sourceTrackSnapshotId: {
         snapshotId: input.snapshotId,
         sourceTrackSnapshotId: input.sourceTrackSnapshotId,
       },
     },
-    create: {
+    select: { id: true },
+  });
+
+  if (existing) {
+    return db.trackMatch.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return db.trackMatch.create({
+    data: {
       snapshotId: input.snapshotId,
       sourceTrackSnapshotId: input.sourceTrackSnapshotId,
-      sourceSpotifyTrackId: input.sourceSpotifyTrackId ?? null,
-      destinationSpotifyTrackId: input.destinationSpotifyTrackId ?? null,
-      destinationTrackUri: input.destinationTrackUri ?? null,
-      destinationTitle: input.destinationTitle ?? null,
-      destinationArtists: input.destinationArtists ?? null,
-      matchMethod: input.matchMethod,
-      confidenceScore: input.confidenceScore,
-      status: input.status,
-      failureReason: input.failureReason ?? null,
-      candidatesJson: input.candidatesJson ?? null,
-    },
-    update: {
-      sourceSpotifyTrackId: input.sourceSpotifyTrackId ?? null,
-      destinationSpotifyTrackId: input.destinationSpotifyTrackId ?? null,
-      destinationTrackUri: input.destinationTrackUri ?? null,
-      destinationTitle: input.destinationTitle ?? null,
-      destinationArtists: input.destinationArtists ?? null,
-      matchMethod: input.matchMethod,
-      confidenceScore: input.confidenceScore,
-      status: input.status,
-      failureReason: input.failureReason ?? null,
-      candidatesJson: input.candidatesJson ?? null,
+      ...data,
     },
   });
 }
